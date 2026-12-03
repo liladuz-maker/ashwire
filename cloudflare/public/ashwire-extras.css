@@ -1,0 +1,27 @@
+.identity-card .identity-top h2 { color: var(--identity-color, #eaa45d); }
+.identity-card .avatar-lg { border-color: var(--identity-color, #eaa45d); }
+.identity-card .identity-art { border-bottom-color: var(--identity-color, #eaa45d); }
+.color-row { display: flex; align-items: center; gap: 10px; }
+.color-row input[type="color"] { width: 70px; height: 48px; padding: 4px; flex: none; cursor: pointer; }
+.access-list { display: grid; grid-template-columns: 1fr; gap: 12px; }
+.access-card { padding: 0; overflow: hidden; }
+.access-card > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 16px; padding: 18px 22px; }
+.access-card > summary::-webkit-details-marker { display: none; }
+.access-card > summary::after { content: '⌄'; margin-left: auto; font-size: 24px; color: #f0b679; }
+.access-card[open] > summary::after { content: '⌃'; }
+.access-card[open] > summary { border-bottom: 1px solid #344d5a; }
+.access-card .access-summary-name { font-size: 21px; font-weight: 700; color: var(--identity-color, #f1eee8); }
+.access-card .access-summary-meta { display: block; color: #b5c2ca; font-size: 13px; margin-top: 3px; }
+.access-card .access-state { border: 1px solid #527483; border-radius: 999px; padding: 4px 10px; font-size: 12px; white-space: nowrap; }
+.access-card .access-state.pending { border-color: #d99950; color: #f0bd88; }
+.access-body { padding: 18px 22px 22px; }
+.channel-picker { margin: 14px 0; border: 1px solid #415966; border-radius: 9px; padding: 10px 14px; }
+.channel-picker > summary { cursor: pointer; color: #aee5f5; }
+.channel-picker-list { max-height: 330px; overflow: auto; padding: 8px 2px; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 4px 16px; }
+.channel-picker-list label { margin: 4px 0; }
+.approved-tray > summary { cursor: pointer; list-style: none; font-weight: 700; font-size: 20px; }
+.approved-tray > summary::-webkit-details-marker { display: none; }
+.approved-tray > summary::after { content: ' ⌄'; color: #f0b679; }
+.approved-tray[open] > summary::after { content: ' ⌃'; }
+.approved-tray[open] > summary { margin-bottom: 12px; }
+@media (max-width: 680px) { .access-card > summary { flex-wrap: wrap; } .access-card .access-state { margin-left: 0; } }

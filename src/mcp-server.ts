@@ -18,10 +18,11 @@ import type { EntityRegistry } from './entity-registry.js';
 import type { MessageBus } from './message-bus.js';
 import type { WebhookManager } from './webhook-manager.js';
 import type { Client } from 'discord.js';
+import { createDiscordInviteUrl } from './discord-invite.js';
 import type { EntityContext, OAuthJWTPayload } from './types.js';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'dev-secret-change-me';
-const BASE_URL = process.env.BASE_URL || 'https://arachne-discord.fly.dev';
+const BASE_URL = process.env.BASE_URL || 'http://localhost:3000';
 
 const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -74,6 +75,12 @@ export function createMcpHttpServer(deps: McpServerDeps): express.Express {
     });
   });
 
+  // Public setup details. Never expose the bot token or client secret.
+  app.get('/api/public/config', (_req: Request, res: Response) => {
+    const clientId = process.env.DISCORD_CLIENT_ID || '';
+    res.json({ discord_invite_url: clientId ? createDiscordInviteUrl(clientId) : null });
+  });
+
   // OAuth 2.1 discovery + authorization routes
   app.use('/', createOAuthRouter(registry, discordClient));
 
@@ -122,8 +129,11 @@ export function createMcpHttpServer(deps: McpServerDeps): express.Express {
     let authorized = false;
 
     try {
-      const payload = jwt.verify(token, JWT_SECRET) as OAuthJWTPayload;
-      if (payload.entity_id === entityId && !registry.isAccessTokenRevoked(payload.jti)) {
+      const payload = jwt.verify(token, JWT_SECRET, {
+        issuer: BASE_URL,
+        audience: `${BASE_URL}/mcp/${entityId}`,
+      }) as OAuthJWTPayload;
+      if (payload.entity_id === entityId && payload.jti && !registry.isAccessTokenRevoked(payload.jti)) {
         authorized = true;
         logger.info(`MCP via OAuth: entity=${entityId} user=${payload.sub}`);
       }
@@ -163,7 +173,7 @@ export function createMcpHttpServer(deps: McpServerDeps): express.Express {
     };
 
     // Create stateless McpServer + transport per request
-    const server = new McpServer({ name: 'arachne', version: '0.1.0' });
+    const server = new McpServer({ name: 'ashwire', version: '0.1.0' });
     registerTools(server, ctx);
 
     try {

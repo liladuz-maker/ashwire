@@ -11,7 +11,7 @@ import type { EntityRegistry } from '../entity-registry.js';
 import type { OAuthJWTPayload } from '../types.js';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'dev-secret-change-me';
-const BASE_URL = process.env.BASE_URL || 'https://arachne-discord.fly.dev';
+const BASE_URL = process.env.BASE_URL || 'http://localhost:3000';
 const DISCORD_CLIENT_ID = process.env.DISCORD_CLIENT_ID || '';
 const DISCORD_CLIENT_SECRET = process.env.DISCORD_CLIENT_SECRET || '';
 
@@ -186,7 +186,7 @@ export function createOAuthRouter(registry: EntityRegistry, _discordClient: Clie
 
       let entities = registry.getEntitiesByOwner(user.id);
       if (entities.length === 0) {
-        res.status(403).send(renderErrorPage('No Entities', 'You don\'t own any entities yet. Create one at The Loom first.'));
+        res.status(403).send(renderErrorPage('No Entities', 'You don\'t own any entities yet. Create one at Ashwire first.'));
         return;
       }
 
@@ -398,7 +398,7 @@ function renderConsentPage(
 <html lang="en">
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
-<title>Authorize — Arachne</title>
+<title>Authorize — Ashwire</title>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
 body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#111;color:#e0e0e0;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:20px}
@@ -445,7 +445,7 @@ button{flex:1;padding:10px;border:none;border-radius:8px;font-size:13px;font-wei
       <button type="submit" class="btn-auth">Authorize</button>
     </div>
   </form>
-  <p class="footer">Powered by Arachne &mdash; The Loom</p>
+  <p class="footer">Powered by Ashwire &mdash; Ashwire</p>
 </div>
 </body>
 </html>`;
@@ -456,7 +456,7 @@ function renderErrorPage(title: string, message: string): string {
 <html lang="en">
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
-<title>${title} — Arachne</title>
+<title>${title} — Ashwire</title>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
 body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#111;color:#e0e0e0;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:20px}

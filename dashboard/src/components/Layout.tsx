@@ -5,11 +5,10 @@ export default function Layout() {
   const { user, logout } = useAuth();
 
   const navItems = [
-    { to: '/entities', label: 'My Entities', show: true },
-    { to: '/servers', label: 'My Servers', show: (user?.admin_servers.length ?? 0) > 0 },
+    { to: '/entities', label: 'Identities', show: true },
+    { to: '/servers', label: 'Server access', show: true },
     { to: '/tools', label: 'Tools', show: true },
-    { to: '/bug-reports', label: 'Bug Reports', show: true },
-    { to: '/config-doctor', label: 'Config Doctor', show: true },
+    { to: '/config-doctor', label: 'Connection check', show: true },
     { to: '/operator', label: 'Operator', show: user?.is_operator },
   ];
 
@@ -21,14 +20,14 @@ export default function Layout() {
     <div className="min-h-screen flex flex-col">
       {/* Site header */}
       <div className="bg-bg-surface border-b border-border/50 px-6 py-4 text-center">
-        <Link to="/"><span className="text-2xl font-bold text-text-primary hover:opacity-80 transition-opacity">The Loom</span></Link>
+        <Link to="/"><span className="text-2xl font-bold text-text-primary hover:opacity-80 transition-opacity">✦ Ashwire</span></Link>
       </div>
 
       {/* Navigation bar */}
       <header className="bg-bg-surface border-b border-border px-6 py-2 flex items-center gap-4 overflow-x-auto">
         <nav className="flex items-center gap-1 flex-shrink-0">
           <Link to="/" className="px-2 py-1 hover:opacity-80 transition-opacity">
-            <span className="text-sm font-semibold text-text-primary">Arachne</span>
+            <span className="text-sm font-semibold text-text-primary">Dashboard</span>
           </Link>
           <div className="w-px h-4 bg-border/50 mx-1" />
           {navItems.filter(n => n.show).map(n => (
@@ -69,8 +68,7 @@ export default function Layout() {
       {/* Footer */}
       <footer className="px-6 py-6 border-t border-border/30">
         <div className="flex flex-col items-center justify-center gap-2">
-          <span className="text-[10px] text-text-muted/60">Your Organization</span>
-          <p className="text-[10px] text-text-muted/60">© 2026 Your Organization · AGPL-3.0</p>
+          <p className="text-[10px] text-text-muted/60">Ashwire · AGPL-3.0 · <a href="https://github.com/SolanceLab/arachne-discord-mcp" className="underline">Arachne foundation</a></p>
         </div>
       </footer>
     </div>

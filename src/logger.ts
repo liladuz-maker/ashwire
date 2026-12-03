@@ -1,4 +1,4 @@
-const PREFIX = '[Arachne]';
+const PREFIX = '[Ashwire]';
 
 function timestamp(): string {
   return new Date().toISOString();

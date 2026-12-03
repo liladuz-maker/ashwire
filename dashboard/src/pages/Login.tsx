@@ -32,8 +32,8 @@ export default function Login() {
   return (
     <div className="min-h-screen flex items-center justify-center">
       <div className="text-center">
-        <h1 className="text-3xl font-bold text-accent mb-2">The Loom</h1>
-        <p className="text-text-muted mb-8">Arachne Entity Management</p>
+        <h1 className="text-3xl font-bold text-accent mb-2">Ashwire</h1>
+        <p className="text-text-muted mb-8">Ashwire Entity Management</p>
         <button
           onClick={handleLogin}
           disabled={redirecting}

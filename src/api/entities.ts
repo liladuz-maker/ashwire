@@ -12,7 +12,7 @@ import type { EntityRegistry } from '../entity-registry.js';
 
 const DATA_DIR = process.env.DATA_DIR || '/data';
 const AVATAR_DIR = path.join(DATA_DIR, 'avatars');
-const AVATAR_BASE_URL = process.env.AVATAR_BASE_URL || 'https://arachne-discord.fly.dev/avatars';
+const AVATAR_BASE_URL = process.env.AVATAR_BASE_URL || `${process.env.BASE_URL || 'http://localhost:3000'}/avatars`;
 
 // Ensure avatar directory exists
 fs.mkdirSync(AVATAR_DIR, { recursive: true });

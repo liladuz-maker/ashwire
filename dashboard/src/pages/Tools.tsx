@@ -120,7 +120,7 @@ const TOOL_CATEGORIES: ToolCategory[] = [
           { name: 'user_id', type: 'string', required: true, description: 'Target user' },
           { name: 'content', type: 'string', required: true, description: 'Message text' },
         ],
-        limitation: 'DMs come from Arachne bot with "Message from {entity}:" prefix. One-way only — replies go to Arachne, not the entity.',
+        limitation: 'DMs come from Ashwire bot with "Message from {entity}:" prefix. One-way only — replies go to Ashwire, not the entity.',
       },
       {
         name: 'pin_message',
@@ -152,7 +152,7 @@ const TOOL_CATEGORIES: ToolCategory[] = [
           { name: 'message_id', type: 'string', required: true, description: 'Message to react to' },
           { name: 'emoji', type: 'string', required: true, description: 'Emoji (e.g. "👍")' },
         ],
-        limitation: 'Reactions always show as Arachne bot. No entity attribution possible (Discord limitation).',
+        limitation: 'Reactions always show as Ashwire bot. No entity attribution possible (Discord limitation).',
       },
       {
         name: 'get_reactions',

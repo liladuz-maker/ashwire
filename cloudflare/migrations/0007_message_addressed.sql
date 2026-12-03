@@ -1,0 +1,1 @@
+ALTER TABLE incoming_messages ADD COLUMN addressed INTEGER NOT NULL DEFAULT 0;

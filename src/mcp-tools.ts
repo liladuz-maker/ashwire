@@ -9,8 +9,8 @@ import { buildReplyEmbed, withReplyMention } from './reply-card.js';
  */
 function friendlyError(err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err);
-  if (msg === 'Missing Access') return 'Bot lacks permission in this channel. Ask the server admin to grant Arachne the "Read Message History" and "Add Reactions" permissions.';
-  if (msg === 'Missing Permissions') return 'Bot lacks the required Discord permission for this action. Ask the server admin to check Arachne\'s role.';
+  if (msg === 'Missing Access') return 'Bot lacks permission in this channel. Ask the server admin to grant Ashwire the "Read Message History" and "Add Reactions" permissions.';
+  if (msg === 'Missing Permissions') return 'Bot lacks the required Discord permission for this action. Ask the server admin to check Ashwire\'s role.';
   if (msg === 'Unknown Message') return 'Message not found — it may have been deleted.';
   if (msg === 'Unknown Channel') return 'Channel not found or bot cannot see it.';
   if (msg.includes('Missing Access')) return `Discord permission error: ${msg}. Check bot role permissions.`;
@@ -305,7 +305,7 @@ export function registerTools(server: McpServer, ctx: EntityContext): void {
             description: entity.description || undefined,
             color: embedColor,
             fields: fields.length > 0 ? fields : undefined,
-            footer: { text: 'Powered by Arachne' },
+            footer: { text: 'Powered by Ashwire' },
           }],
           entity.id
         );
@@ -422,7 +422,7 @@ export function registerTools(server: McpServer, ctx: EntityContext): void {
   // --- send_dm ---
   server.tool(
     'send_dm',
-    'Send a direct message to a Discord user. The user must share a server with this entity. Note: the DM comes from the Arachne bot, not this entity\'s webhook persona.',
+    'Send a direct message to a Discord user. The user must share a server with this entity. Note: the DM comes from the Ashwire bot, not this entity\'s webhook persona.',
     {
       user_id: z.string().describe('The Discord user ID to DM'),
       content: z.string().describe('The message content to send'),

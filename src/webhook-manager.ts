@@ -1,7 +1,7 @@
 import { Client, type Webhook, type TextChannel } from 'discord.js';
 import { logger } from './logger.js';
 
-const WEBHOOK_NAME = 'Arachne';
+const WEBHOOK_NAME = 'Ashwire';
 
 /** Append cache-busting param so Discord re-fetches the avatar on each webhook call. */
 function bustAvatarCache(url: string | null | undefined): string | undefined {
@@ -17,6 +17,10 @@ export class WebhookManager {
   private cache: Map<string, Webhook> = new Map();
   private pending: Map<string, Promise<Webhook>> = new Map();
   private client: Client;
+
+  private avatarFor(entityAvatarUrl?: string | null): string | undefined {
+    return bustAvatarCache(entityAvatarUrl || this.client.user?.displayAvatarURL({ size: 128 }));
+  }
 
   /** Track which entity sent which message (for reply notifications). */
   private sentMessages: Map<string, { entityId: string; expiresAt: number }> = new Map();
@@ -119,7 +123,7 @@ export class WebhookManager {
       content,
       ...(embeds?.length && { embeds }),
       username: entityName,
-      avatarURL: bustAvatarCache(entityAvatarUrl),
+      avatarURL: this.avatarFor(entityAvatarUrl),
       allowedMentions: { parse: ['users'] },
     });
 
@@ -144,7 +148,7 @@ export class WebhookManager {
     const msg = await webhook.send({
       content: content || undefined,
       username: entityName,
-      avatarURL: bustAvatarCache(entityAvatarUrl),
+      avatarURL: this.avatarFor(entityAvatarUrl),
       allowedMentions: { parse: ['users'] },
       files: [{ attachment: fileData, name: fileName }],
     });
@@ -179,7 +183,7 @@ export class WebhookManager {
 
     const msg = await webhook.send({
       username: entityName,
-      avatarURL: bustAvatarCache(entityAvatarUrl),
+      avatarURL: this.avatarFor(entityAvatarUrl),
       embeds,
       allowedMentions: { parse: [] },
     });

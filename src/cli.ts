@@ -2,7 +2,7 @@ import 'dotenv/config';
 import { EntityRegistry } from './entity-registry.js';
 import { createEntityRole, deleteEntityRole, sendAnnouncement } from './api/discord-api.js';
 
-const DB_PATH = process.env.DB_PATH || './arachne.db';
+const DB_PATH = process.env.DB_PATH || './ashwire.db';
 
 const registry = new EntityRegistry(DB_PATH);
 const args = process.argv.slice(2);

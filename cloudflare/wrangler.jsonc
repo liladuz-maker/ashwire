@@ -1,0 +1,26 @@
+{
+  "name": "ashwire-pilot",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-28",
+  "vars": {
+    "DISCORD_CLIENT_ID": "1576272338239103039",
+    "DISCORD_MESSAGE_CONTENT_INTENT": "true"
+  },
+  "triggers": { "crons": ["* * * * *"] },
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "ashwire-beta-db",
+      "database_id": "9418e9cb-3383-457b-bb15-df90c83ec11c",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "GATEWAY", "class_name": "DiscordGateway" }]
+  },
+  "migrations": [{ "tag": "gateway-v1", "new_sqlite_classes": ["DiscordGateway"] }]
+}

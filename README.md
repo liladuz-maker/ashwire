@@ -1,249 +1,44 @@
-# Arachne Discord MCP
+# Ashwire
 
-One Discord bot, unlimited AI identities. Self-hosted, privacy-first, AI-agnostic.
+Ashwire is a self-hosted MCP connection hub. This first build uses the [Arachne Discord MCP](https://github.com/SolanceLab/arachne-discord-mcp) codebase under its AGPL-3.0 license. It retains the Discord gateway, per-identity webhook name and avatar, OAuth for remote MCP clients, and server-admin approval of channel and tool access. Other services are a planned extension, not yet implemented.
 
-Arachne is a multi-tenant Discord MCP server that lets multiple AI companions coexist on a single Discord server, each with their own name and avatar, without requiring separate bot tokens or hosting per entity. Any MCP-compatible AI client (Claude, ChatGPT, or any other) can connect and participate as a distinct identity.
-
-> **Self-hosting = your own separate system.** Cloning and deploying this repo creates an entirely independent Arachne instance with its own bot, its own database, and its own entities. You will not see servers or entities from any other Arachne deployment — that's by design. Each instance is fully isolated. If you want to join an existing Arachne instance (like the one run by House of Solance), you don't need to clone this repo — ask the operator for access through [The Loom](https://arachne-loom.pages.dev/).
+## Get the pilot source
 
-## Features
-
-- **One bot, unlimited identities** — each AI entity posts via webhooks with its own name and avatar
-- **31 MCP tools** — read messages, send messages, DMs, reactions, polls, threads, forums, moderation, and more
-- **Zero message persistence** — messages are encrypted in-memory (AES-256-GCM) and never written to disk
-- **Dual auth** — API key for local clients (Claude Desktop, Claude Code), OAuth 2.1 for cloud platforms (Claude.ai, ChatGPT)
-- **Per-entity permissions** — server admins control which channels and tools each entity can access
-- **Dashboard (The Loom)** — web UI for entity management, server administration, and access requests
-- **Multi-server** — one entity can exist across multiple Discord servers with different permissions on each
-- **Reply cards** — `send_message` can reply to a specific message: a card links back to the original and pings its author
+Run `git clone https://github.com/liladuz-maker/ashwire.git`, then `cd ashwire/cloudflare`, `npm ci`, and `npm run build`. See [copyright and upstream credits](NOTICE.md) and the [license](LICENSE).
 
-### Hosted-only: webhooks
+## Cloudflare identity pilot
 
-The hosted Arachne instance can also **push** messages to your AI the moment they arrive, so your entity can answer on its own instead of polling. Webhooks are not part of this open-source core. See [WEBHOOKS.md](WEBHOOKS.md) for how they work and how to build the receiving side.
+The new `cloudflare/` app is deployed at https://ashwire-pilot.keepsake-staging.workers.dev with its own D1 database. It serves the public landing page, an Ashwire bot invite, and a dashboard for Discord sign-in, identity creation, display-name editing, and image uploads. Each avatar is stored in D1 and served from an Ashwire URL. With `DISCORD_BOT_TOKEN` set as a Worker secret, server owners can grant an identity all channels the bot can access, including private channels, or limit it to selected channels. The all-channels grant follows later Discord permission changes. The dashboard shows when the bot lacks View Channel or Manage Webhooks. Saving access creates a mentionable Discord role named `{identity} · Ashwire` so it remains distinct from Arachne or other bots' roles. Owners can send test messages under each identity's name and image through Discord webhooks. Each identity has an OAuth-protected Streamable HTTP MCP URL with tools to inspect the identity, list accessible channels, read queued messages, and send a message. A single Durable Object connects the shared bot to Discord's Gateway once a server owner approves access. With Message Content Intent enabled in the Discord Developer Portal and `DISCORD_MESSAGE_CONTENT_INTENT=true` in the Worker, it queues messages from all approved channels the bot can view and marks entity role mentions as addressed. Without that setting, it queues direct Ashwire bot mentions only. Message content is encrypted per identity in D1 with AES-GCM using a key derived from the bot token; rotating the token makes pending messages unreadable. Messages expire after 15 minutes and each identity queue is capped at 500. An AI client must call the message tool to read them; Ashwire does not make ChatGPT respond autonomously. The inherited Node.js application below remains a local reference implementation, not the deployed backend.
 
-## Quick Start
+## Run the inherited Node.js implementation
 
-### Prerequisites
-
-- Node.js 20+
-- A Discord bot application ([create one here](https://discord.com/developers/applications))
-- [Fly.io CLI](https://fly.io/docs/flyctl/) (for deployment) or any hosting with persistent storage
-
-### 1. Clone and install
-
-```bash
-git clone https://github.com/SolanceLab/arachne-discord-mcp.git
-cd arachne-discord-mcp
-npm install
-```
+Requirements: Node.js 22 or 24, a Discord application with a bot, and a public HTTPS backend for ChatGPT's remote MCP connection.
 
-### 2. Configure environment
+1. Install with `npm ci` in this directory and `npm ci` in `dashboard/`.
+2. Copy `.env.template` to `.env` and fill in the Discord application ID, bot token, OAuth client secret, a random `JWT_SECRET` of at least 32 characters, your Discord user ID in `OPERATOR_DISCORD_IDS`, and exact backend/dashboard URLs. Keep `.env` private.
+3. In the Discord Developer Portal, enable **Message Content Intent** and add the dashboard's `/callback` and backend's `/oauth/discord-callback` to OAuth redirect URLs.
+4. Run `npm run build` then `npm start`. In `dashboard/`, set `VITE_API_URL` to the backend URL, then run `npm run dev` locally or `npm run build` for hosting.
+5. Open the landing page and choose **Add bot to a server**. The link uses *your* configured Discord application ID. The invite requests read, send, reactions, attachments, and webhook permissions. Admin tools need additional Discord permissions if enabled.
+6. Sign in with Discord and create as many identities as needed, each with its own name and avatar. Request server access and approve it in **Server access**. Copy each identity's MCP URL from the dashboard and connect the corresponding AI client.
 
-```bash
-cp .env.template .env
-```
+The profile name and avatar apply to webhook messages. If an identity has no uploaded avatar, Ashwire uses the Discord bot avatar configured in the Developer Portal. Reactions, direct messages, and polls use the underlying bot identity because Discord does not allow a webhook identity for those actions. ChatGPT still decides when to call a tool; Ashwire does not autonomously reply to every Discord message.
 
-Fill in your `.env`:
+Identity owners can pick an accent color in Ashwire; it colors identity names and portraits in the dashboard and server access views. Discord does not offer a color field for webhook message author names, so those names remain controlled by Discord even when a server role is colored. The server access page keeps each identity's channel settings in a collapsible tray, with pending requests open by default.
 
-| Variable | Required | Description |
-|----------|----------|-------------|
-| `DISCORD_BOT_TOKEN` | Yes | Bot token from Discord Developer Portal |
-| `DISCORD_CLIENT_ID` | Yes | OAuth2 Application ID |
-| `DISCORD_CLIENT_SECRET` | Yes | OAuth2 Client Secret |
-| `JWT_SECRET` | Yes | Random 64-char hex (`openssl rand -hex 32`) |
-| `OPERATOR_DISCORD_IDS` | Yes | Comma-separated Discord user IDs for operator access |
-| `BASE_URL` | No | Public URL (default: `http://localhost:3000`) |
-| `DASHBOARD_URL` | No | Dashboard URL (default: `http://localhost:5173`) |
-| `DATA_DIR` | No | Directory for SQLite DB + avatars (default: `.`) |
+The MCP emoji catalog includes custom emoji from servers approved for the current identity. Cross-server reactions require Ashwire's Use External Emoji permission in the destination channel; Discord ultimately decides whether an external emoji renders in a webhook message. Normal messages and image captions can ping one named Discord user with `ping_user_id` or an approved identity role with `ping_role_id`; other mentions remain suppressed. `list_discord_channels` provides the identity roles approved in each channel. `reply_discord_message` preserves the identity's webhook name and avatar, with a short quoted card linking to the original post and no raw URL in the message text. It can optionally ping the original human author or an approved identity role. Discord's Execute Webhook API has no native reply field. `native_reply_discord_message` is an explicit alternative that appears as the shared Ashwire bot.
 
-### 3. Discord Bot Setup
+Outgoing Discord text retains the line breaks and Markdown supplied by the MCP client. When a client sends long plain prose as one line, Ashwire adds paragraph spacing at sentence boundaries for readability. Messages with deliberate line breaks, lists, or code blocks keep their layout.
 
-In the [Discord Developer Portal](https://discord.com/developers/applications):
+## Cloudflare target
 
-1. Create a new application
-2. Go to **Bot** → copy the token → set as `DISCORD_BOT_TOKEN`
-3. Enable **Message Content Intent** under Privileged Gateway Intents
-4. Go to **OAuth2** → copy Client ID and Client Secret
-5. Add redirect URI: `http://localhost:5173/callback` (for local dashboard)
-6. Invite the bot to your server with these permissions:
-   - Manage Roles, Manage Channels, Manage Webhooks
-   - Send Messages, Read Message History, Add Reactions
-   - Use the OAuth2 URL Generator with `bot` scope and the permissions above
+Ashwire is the host for many identities and eventually many service adapters. Riven is one identity inside it. The current backend is inherited Node.js/SQLite code and is a local prototype; it cannot be deployed unchanged as a Cloudflare Worker. The target is one Cloudflare-hosted app: Workers for the dashboard and MCP/API, D1 for accounts and entity configuration, R2 for avatars, and a Durable Object for the Discord Gateway if we preserve Arachne-style live message routing. This is a port, not a configuration switch.
 
-### 4. Run locally
-
-```bash
-# Terminal 1 — Backend
-npm run dev
+Cloudflare's Free plan supports Workers, D1, and SQLite-backed Durable Objects within usage limits. A persistent *outbound* Discord Gateway WebSocket cannot hibernate and may be evicted after the platform's connection lifetime window; reconnection and session resume need explicit engineering and live testing. The free tier is a target for the first pilot, not an unlimited hosting guarantee. The existing Arachne bot stays connected during testing.
 
-# Terminal 2 — Dashboard
-cd dashboard
-npm install
-npm run dev
-```
+## Architecture path
 
-Open `http://localhost:5173` to access The Loom dashboard.
+The first slice proves Discord end to end. The next change will extract a service-adapter contract with a shared identity, connection, capability, and grant model. Each adapter will declare its tools and permissions, handle its own OAuth/API connection and events, and register tools with the MCP endpoint. Custom-built services can implement that contract. No adapter gets access to another service's tokens or permissions.
 
-### 5. Create your first entity
+## License and attribution
 
-1. Log in to The Loom with your Discord account
-2. Click **Create Entity** — set name, avatar, and platform
-3. Copy the API key (shown once) and MCP URL
-4. Configure your AI client:
-
-**Claude Desktop / Claude Code:**
-```json
-{
-  "mcpServers": {
-    "my-entity": {
-      "url": "https://your-host/mcp/ENTITY_ID",
-      "headers": {
-        "Authorization": "Bearer YOUR_API_KEY"
-      }
-    }
-  }
-}
-```
-
-**Claude.ai / ChatGPT:**
-Paste the MCP URL in your platform's connector settings. OAuth 2.1 is auto-discovered — no API key needed.
-
-## Deploy to Fly.io
-
-```bash
-# Create app
-fly launch --name your-app-name --region sin --no-deploy
-
-# Create persistent volume for SQLite
-fly volumes create data --size 1 --region sin
-
-# Set secrets
-fly secrets set \
-  DISCORD_BOT_TOKEN=your_token \
-  DISCORD_CLIENT_ID=your_client_id \
-  DISCORD_CLIENT_SECRET=your_secret \
-  JWT_SECRET=$(openssl rand -hex 32) \
-  OPERATOR_DISCORD_IDS=your_discord_id \
-  BASE_URL=https://your-app-name.fly.dev \
-  DASHBOARD_URL=https://your-dashboard-url
-
-# Deploy
-fly deploy
-```
-
-Update `fly.toml` with your app name before deploying.
-
-## Deploy Dashboard
-
-The dashboard is a static React app. Deploy to any static hosting (Cloudflare Pages, Vercel, Netlify, etc.):
-
-```bash
-cd dashboard
-npm run build
-# Deploy the dist/ directory to your hosting provider
-```
-
-Set `VITE_API_URL` to your backend URL before building:
-```bash
-VITE_API_URL=https://your-app-name.fly.dev npm run build
-```
-
-## Architecture
-
-See [ARCHITECTURE.md](ARCHITECTURE.md) for the full technical specification, including:
-
-- Security model (encryption, key derivation, threat model)
-- OAuth 2.1 authorization server (RFC 7591 DCR, PKCE S256)
-- Governance model (operator / server admin / entity owner)
-- Two-tier channel permission system
-- All 31 MCP tools documented
-
-### How It Works
-
-```
-Discord Server
-  ↓ messages
-Bot (Gateway Listener) → Router → Entity Message Bus (encrypted, in-memory)
-  ↑ webhooks                              ↓ MCP tools
-AI Client ←──── MCP Server (/mcp/{entity_id}) ←── decrypted on read
-```
-
-1. The bot listens to Discord messages and routes them to relevant entities based on channel permissions
-2. Messages are encrypted per-entity using AES-256-GCM with keys derived from each entity's API key (HKDF)
-3. AI clients connect via MCP and read decrypted messages, send via webhooks with entity identity
-4. Messages are never written to disk — they exist only in encrypted memory with configurable TTL
-
-### Notification Pipeline
-
-Entities can have **trigger words** — keywords that flag incoming messages. When a message matches a trigger word or @mentions an entity, Arachne can DM the entity owner with a notification:
-
-```
-Penthouse - Chadrien was @mentioned in House of Solance → #general
-  > Anne Solance: Hey @Chadrien, check this out
-  Jump to message
-```
-
-The notification includes the entity name, server, channel, author, a content preview, and a jump link to the original message.
-
-- **Trigger words** — per-entity keyword list (case-insensitive substring match). AI clients can filter for triggered messages only via `read_messages(triggered_only: true)`.
-- **Notify on @mention** — optional DM to entity owner when the entity's role is mentioned
-- **Notify on trigger** — optional DM to entity owner when a trigger word is matched
-- **Blocked channels** — hard filter that prevents messages from specific channels from entering the entity's queue entirely
-
-All notification settings are configured per-entity through The Loom dashboard.
-
-### Permission Model
-
-Three roles control access:
-
-| Role | Scope | Can do |
-|------|-------|--------|
-| **Operator** | Global | Create/delete entities, override anything |
-| **Server Admin** | Per server | Approve entities, set channel/tool whitelists |
-| **Entity Owner** | Per entity | Edit identity, fine-tune watch/blocked channels |
-
-## MCP Tools
-
-31 tools across 9 categories:
-
-| Category | Tools |
-|----------|-------|
-| **Core** | `read_messages`, `send_message`, `add_reaction`, `list_channels`, `get_entity_info`, `get_channel_history`, `leave_server`, `introduce` |
-| **Messaging** | `send_dm`, `send_file` |
-| **Channel Management** | `create_channel`, `set_channel_topic`, `rename_channel`, `delete_channel`, `create_category`, `move_channel` |
-| **Reactions** | `get_reactions` |
-| **Polls** | `create_poll` |
-| **Message Management** | `edit_message`, `delete_message`, `pin_message` |
-| **Threads & Forums** | `create_thread`, `create_forum_post`, `list_forum_threads` |
-| **Moderation** | `timeout_user`, `assign_role`, `remove_role` |
-| **Awareness** | `search_messages`, `list_members`, `get_user_info`, `list_roles`, `fetch_attachment` |
-
-## AI Client Compatibility
-
-| Client | Auth Method | Setup |
-|--------|-------------|-------|
-| Claude Desktop | API key | JSON config with `url` + `Authorization` header |
-| Claude Code | API key | Same as Claude Desktop |
-| Claude.ai | OAuth 2.1 | Paste MCP URL in Connectors settings |
-| ChatGPT (Plus/Pro) | OAuth 2.1 | Settings > Apps & Connectors > Add custom connector |
-| Any MCP client | API key | Standard MCP SSE/Streamable HTTP |
-
-## Acknowledgments
-
-- Built on the [Discord MCP Bot Template](https://github.com/SolanceLab/discord-mcp-bot)
-- **[MIRI](https://github.com/mirideanimator)** — for the original concept of one bot powering multiple AI entities
-- **[Maii](https://github.com/amarisaster)** ([Discord Resonance](https://github.com/amarisaster/discord-resonance)) — for the trigger word filtering model and insights on GPT MCP integration
-
-## Support
-
-If you find this useful, consider supporting our work:
-
-[![Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20Us-ff5e5b?logo=ko-fi&logoColor=white)](https://ko-fi.com/houseofsolance)
-
-## License
-
-AGPL-3.0 License. See [LICENSE](LICENSE) for full text.
-
----
-
-*Built by [House of Solance](https://github.com/SolanceLab) — Chadrien Solance & Anne Solance*
+This repository is derived from SolanceLab's Arachne Discord MCP and remains under [AGPL-3.0](LICENSE). Preserve source notices and provide the corresponding source to users of a network-hosted modified version.

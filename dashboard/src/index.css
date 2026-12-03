@@ -1,16 +1,16 @@
 @import "tailwindcss";
 
-/* The Loom — Indigo-accented dark theme */
+/* Ashwire's first dashboard palette */
 @theme {
-  --color-bg-deep: #0f0f17;
-  --color-bg-surface: #181825;
-  --color-bg-card: #1e1e2e;
-  --color-border: #2a2a3e;
-  --color-accent: #6366f1;
-  --color-accent-hover: #818cf8;
-  --color-accent-muted: #4f46e5;
-  --color-text-primary: #e4e4ef;
-  --color-text-muted: #8888a4;
+  --color-bg-deep: #101419;
+  --color-bg-surface: #1a2229;
+  --color-bg-card: #202b33;
+  --color-border: #34414a;
+  --color-accent: #e7a969;
+  --color-accent-hover: #f2bd83;
+  --color-accent-muted: #b78351;
+  --color-text-primary: #f1eee8;
+  --color-text-muted: #aab5bd;
   --color-success: #34d399;
   --color-danger: #f87171;
   --color-warning: #fbbf24;

@@ -1,5 +1,5 @@
-const API_URL = import.meta.env.VITE_API_URL || 'https://arachne-discord.fly.dev';
-const TOKEN_KEY = 'loom_token';
+export const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+const TOKEN_KEY = 'ashwire_token';
 
 export function getToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);

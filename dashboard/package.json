@@ -1,12 +1,12 @@
 {
-  "name": "arachne-loom",
+  "name": "ashwire-dashboard",
   "private": true,
   "version": "0.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "deploy": "npm run build && npx wrangler pages deploy dist/ --project-name arachne-loom --branch main",
+    "deploy": "npm run build && npx wrangler pages deploy dist/ --project-name ashwire-dashboard --branch main",
     "preview": "vite preview"
   },
   "dependencies": {

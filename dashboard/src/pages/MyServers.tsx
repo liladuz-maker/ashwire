@@ -63,6 +63,7 @@ export default function MyServers() {
   const [requests, setRequests] = useState<ServerRequest[]>([]);
   const [loading, setLoading] = useState(false);
   const [serverChannels, setServerChannels] = useState<DiscordChannel[]>([]);
+  const [inviteUrl, setInviteUrl] = useState<string | null>(null);
 
   // Server settings
   const [serverSettings, setServerSettings] = useState<ServerSettingsData | null>(null);
@@ -99,6 +100,12 @@ export default function MyServers() {
   const [deletingTemplateId, setDeletingTemplateId] = useState<string | null>(null);
 
   const servers = user?.admin_servers || [];
+
+  useEffect(() => {
+    apiFetch<{ discord_invite_url: string | null }>('/api/public/config')
+      .then(config => setInviteUrl(config.discord_invite_url))
+      .catch(() => setInviteUrl(null));
+  }, []);
 
   useEffect(() => {
     if (servers.length > 0 && !selectedServer) {
@@ -298,14 +305,20 @@ export default function MyServers() {
   if (servers.length === 0) {
     return (
       <div className="text-center py-12">
-        <p className="text-text-muted">You don't admin any servers where the bot is present.</p>
+        <h2 className="text-2xl font-semibold">Bring Ashwire into your server</h2>
+        <p className="mt-3 text-text-muted">Invite the bot to a server you manage, then return here to approve identities and choose their access.</p>
+        {inviteUrl && <a href={inviteUrl} target="_blank" rel="noopener noreferrer" className="mt-6 inline-block rounded-xl bg-accent px-5 py-3 font-medium text-bg-deep hover:bg-accent-hover">Add bot to a server ↗</a>}
+        {!inviteUrl && <p className="mt-4 text-sm text-text-muted">Configure your Discord application ID to enable the invite.</p>}
       </div>
     );
   }
 
   return (
     <div>
-      <h2 className="text-xl font-semibold mb-6">My Servers</h2>
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-xl font-semibold">Server access</h2>
+        {inviteUrl && <a href={inviteUrl} target="_blank" rel="noopener noreferrer" className="rounded-lg border border-border px-4 py-2 text-sm hover:border-accent hover:text-accent">Add another server ↗</a>}
+      </div>
 
       {/* Server selector */}
       <div className="flex flex-wrap gap-2 mb-6">

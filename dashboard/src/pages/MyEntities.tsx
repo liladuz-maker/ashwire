@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { apiFetch, clearToken } from '../lib/api';
+import { apiFetch, clearToken, API_URL } from '../lib/api';
 import ApiKeyModal from '../components/ApiKeyModal';
 
 interface EntityServer {
@@ -132,8 +132,8 @@ export default function MyEntities() {
   const uploadAvatar = async (entityId: string, file: File) => {
     const formData = new FormData();
     formData.append('avatar', file);
-    const token = localStorage.getItem('loom_token');
-    const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://arachne-discord.fly.dev'}/api/entities/${entityId}/avatar`, {
+    const token = localStorage.getItem('ashwire_token');
+    const resp = await fetch(`${API_URL}/api/entities/${entityId}/avatar`, {
       method: 'POST',
       headers: { 'Authorization': `Bearer ${token}` },
       body: formData,
@@ -438,7 +438,7 @@ export default function MyEntities() {
                           />
                           <span className="text-xs text-text-muted">Notify on trigger word</span>
                         </label>
-                        <p className="text-[10px] text-text-muted">Arachne will DM you when your entity is mentioned or triggered</p>
+                        <p className="text-[10px] text-text-muted">Ashwire will DM you when your entity is mentioned or triggered</p>
                       </div>
                     </div>
                     <div className="flex gap-2">
@@ -753,7 +753,7 @@ export default function MyEntities() {
       {connectingFor && (() => {
         const entity = entities.find(e => e.id === connectingFor);
         if (!entity) return null;
-        const mcpUrl = `${import.meta.env.VITE_API_URL || 'https://arachne-discord.fly.dev'}/mcp/${entity.id}`;
+        const mcpUrl = `${API_URL}/mcp/${entity.id}`;
         const serverName = entity.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
         return (
           <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4" onClick={() => setConnectingFor(null)}>

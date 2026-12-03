@@ -1,5 +1,6 @@
 node_modules/
 dist/
+.wrangler/
 .env
 .dev.vars
 *.db
@@ -20,3 +21,5 @@ dashboard/public/assets/guide/
 docs/
 guide-expansion-spec.md
 IDEAS.md
+
+cloudflare/public/source.zip
