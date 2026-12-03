@@ -2,6 +2,7 @@ import { discord, guild, type DiscordChannel, addReaction, channelAccess, delete
 import { oauthToken } from './oauth';
 import { allowsChannel, grantedChannels } from './access';
 import { decryptMessage, encryptMessage } from './message-crypto';
+import { audioExtension, decodeAudio, fetchAudio } from './audio';
 import { decodeImage, discordMediaUrl, encodeImage, viewingImage, fetchImage, MAX_IMAGE_BYTES, publicImageUrl } from './images';
 
 type Env = { DB: D1Database; DISCORD_BOT_TOKEN?: string; DISCORD_CLIENT_ID: string };
@@ -39,6 +40,7 @@ const tools = [
   { name: 'edit_own_discord_message', description: 'Edit the text of a post sent by this Ashwire identity. Only this identity’s recorded posts can be edited. Existing image attachments remain. Ask the user before editing.', inputSchema: { type: 'object', properties: { channel_id: { type: 'string' }, message_id: { type: 'string' }, content: { type: 'string', description: 'Replacement text, up to 2000 characters including the identity label on native replies' } }, required: ['channel_id', 'message_id', 'content'], additionalProperties: false } },
   { name: 'delete_own_discord_message', description: 'Permanently delete a post sent by this Ashwire identity. Only this identity’s recorded posts can be deleted. Ask the user before deleting.', inputSchema: { type: 'object', properties: { channel_id: { type: 'string' }, message_id: { type: 'string' } }, required: ['channel_id', 'message_id'], additionalProperties: false } },
   { name: 'send_discord_image', description: 'Upload and post a PNG, JPEG, WebP, or GIF image to an approved Discord channel as this identity. For an image made or attached in ChatGPT, pass that exact image as image_file. Other MCP clients may provide a public image_url or image_base64. Optional ping_user_id or ping_role_id prepends a notifying @mention to the caption. Ask the user before sending or pinging.', inputSchema: { type: 'object', properties: { channel_id: { type: 'string', description: 'Discord channel ID from list_discord_channels' }, image_file: { type: 'object', description: 'The exact image file from this ChatGPT conversation, including a freshly generated image', properties: { download_url: { type: 'string' }, file_id: { type: 'string' }, mime_type: { type: 'string' }, file_name: { type: 'string' } }, required: ['download_url', 'file_id'], additionalProperties: false }, image_url: { type: 'string', description: 'Public HTTPS URL for the image' }, image_base64: { type: 'string', description: 'Base64-encoded image bytes, optionally with a data URI prefix' }, filename: { type: 'string', description: 'Optional attachment filename' }, content: { type: 'string', description: 'Optional caption, up to 2000 characters' }, ping_user_id: { type: 'string', description: 'Optional Discord user ID to mention and notify in the caption' }, ping_role_id: { type: 'string', description: 'Optional identity role ID from list_discord_channels to notify in the caption' } }, required: ['channel_id'], additionalProperties: false }, _meta: { 'openai/fileParams': ['image_file'] } },
+  { name: 'send_discord_audio', description: 'Post an audio clip (MP3, OGG, WAV, M4A, FLAC or WebM, up to 10 MiB) to an approved Discord channel as this identity, with its own name and portrait. Discord shows it with an inline player. Use it for voice notes, for example speech generated in this identity’s own voice. For a file from this ChatGPT conversation, pass it as audio_file; other MCP clients may provide a public audio_url or audio_base64. Optional caption and ping. Ask the user before sending or pinging.', inputSchema: { type: 'object', properties: { channel_id: { type: 'string', description: 'Discord channel ID from list_discord_channels' }, audio_file: { type: 'object', description: 'The exact audio file from this ChatGPT conversation', properties: { download_url: { type: 'string' }, file_id: { type: 'string' }, mime_type: { type: 'string' }, file_name: { type: 'string' } }, required: ['download_url', 'file_id'], additionalProperties: false }, audio_url: { type: 'string', description: 'Public HTTPS URL for the audio file' }, audio_base64: { type: 'string', description: 'Base64-encoded audio bytes, optionally with a data URI prefix' }, filename: { type: 'string', description: 'Optional attachment filename, e.g. purr.mp3' }, content: { type: 'string', description: 'Optional caption, up to 2000 characters' }, ping_user_id: { type: 'string', description: 'Optional Discord user ID to mention and notify in the caption' }, ping_role_id: { type: 'string', description: 'Optional identity role ID from list_discord_channels to notify in the caption' } }, required: ['channel_id'], additionalProperties: false }, _meta: { 'openai/fileParams': ['audio_file'] } },
 ];
 
 const rpc = (id: string | number | null, result: unknown, status = 200) => Response.json({ jsonrpc: '2.0', id, result }, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -410,7 +412,7 @@ export async function callTool(env: Env, identity: Identity, name: string, args:
     } catch { /* The short-lived inbox can expire independently of Discord. */ }
     return result({ [editing ? 'edited' : 'deleted']: true, message_id: messageId, channel_id: channelId, identity: identity.name });
   }
-  if (name === 'send_discord_message' || name === 'send_discord_image') {
+  if (name === 'send_discord_message' || name === 'send_discord_image' || name === 'send_discord_audio') {
     const channelId = args.channel_id;
     const content = args.content;
     if (typeof channelId !== 'string' || !/^\d{17,20}$/.test(channelId) || (name === 'send_discord_message' && (typeof content !== 'string' || !content.trim())) || (content !== undefined && typeof content !== 'string')) return result('Invalid channel ID or message.', true);
@@ -444,6 +446,21 @@ export async function callTool(env: Env, identity: Identity, name: string, args:
         const filename = typeof selectedName === 'string' && /^[\w .-]{1,100}$/.test(selectedName) ? selectedName : `image.${extension}`;
         image = { ...data, filename: filename.toLowerCase().endsWith(`.${extension}`) ? filename : `${filename}.${extension}` };
       } catch (error) { return result(error instanceof Error ? error.message : 'Could not read the image.', true); }
+    }
+    if (name === 'send_discord_audio') {
+      const file = args.audio_file;
+      const hasFile = typeof file === 'object' && file !== null && typeof (file as Record<string, unknown>).download_url === 'string' && typeof (file as Record<string, unknown>).file_id === 'string';
+      const hasUrl = typeof args.audio_url === 'string' && !!args.audio_url;
+      const hasBase64 = typeof args.audio_base64 === 'string' && !!args.audio_base64;
+      if (Number(hasFile) + Number(hasUrl) + Number(hasBase64) !== 1) return result('Provide exactly one audio_file, audio_url, or audio_base64.', true);
+      try {
+        const data = hasFile ? await fetchAudio((file as { download_url: string }).download_url) : hasUrl ? await fetchAudio(args.audio_url as string) : decodeAudio(args.audio_base64 as string);
+        const extension = audioExtension(data.mime);
+        const fileName = hasFile ? (file as { file_name?: unknown }).file_name : undefined;
+        const selectedName = args.filename || fileName;
+        const filename = typeof selectedName === 'string' && /^[\w .-]{1,100}$/.test(selectedName) ? selectedName : `voice.${extension}`;
+        image = { ...data, filename: filename.toLowerCase().endsWith(`.${extension}`) ? filename : `${filename}.${extension}` };
+      } catch (error) { return result(error instanceof Error ? error.message : 'Could not read the audio.', true); }
     }
     const sent = await sendAsIdentity(env.DISCORD_BOT_TOKEN, env.DISCORD_CLIENT_ID, channelId, postedContent, identity.name, identity.avatar_url, image, typeof pingUserId === 'string' ? pingUserId : undefined, undefined, typeof pingRoleId === 'string' ? pingRoleId : undefined);
     await env.DB.prepare('INSERT INTO outgoing_messages (message_id, identity_id, guild_id, channel_id, webhook_id) VALUES (?, ?, ?, ?, ?)').bind(sent.id, identity.id, channel.guild_id, channelId, sent.webhook_id).run();
