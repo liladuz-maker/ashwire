@@ -3,6 +3,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { allowsChannel } from './access';
 import { encryptMessage } from './message-crypto';
 import { ringIfEnabled } from './doorbell';
+import { scheduleWakes } from './wake';
 
 type Env = { DB: D1Database; DISCORD_BOT_TOKEN?: string; DISCORD_CLIENT_ID: string; DISCORD_MESSAGE_CONTENT_INTENT?: string };
 type Session = { session_id: string; resume_url: string; seq: number | null };
@@ -166,6 +167,8 @@ export class DiscordGateway extends DurableObject<Env> {
       await this.env.DB.prepare('DELETE FROM incoming_messages WHERE identity_id = ? AND seq NOT IN (SELECT seq FROM incoming_messages WHERE identity_id = ? ORDER BY seq DESC LIMIT 500)').bind(entity.identity_id, entity.identity_id).run();
     }
     if (!addressed.length) return;
+    // Doorbell, Claude side: schedule a routine wake; the minute cron fires it after the identity's delay.
+    try { await scheduleWakes(this.env, addressed.map(row => row.identity_id)); } catch { /* Never block the feed. */ }
     const guildRow = await this.env.DB.prepare('SELECT name FROM guilds WHERE id = ?').bind(message.guild_id).first<{ name: string }>();
     for (const entity of addressed) {
       // Doorbells ring only for addressed identities; failures never block the message feed.
