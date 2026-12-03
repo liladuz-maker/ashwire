@@ -1,29 +1,13 @@
-# Contributing
+# Contributing to Ashwire
 
-Arachne is an open-source project, but it's maintained as a side project by a small team. We welcome contributions that align with the project's goals.
+Have an idea from using Ashwire? [Open an issue](https://github.com/liladuz-maker/ashwire/issues) to describe it, or send a pull request with your change.
 
-## Reporting Issues
+## Propose a change
 
-If you find a bug, feel free to [open an issue](../../issues). Include steps to reproduce, expected vs actual behavior, and your environment (Node version, OS, deployment method). We'll look at it when we can — no guarantees on response time.
+1. Fork Ashwire on GitHub and clone your fork. Invited collaborators can clone the main repository directly.
+2. From the latest main branch, create a branch for your change, for example `git switch -c improve-channel-picker`.
+3. For changes to the live pilot, work in `cloudflare/`. Run `npm ci` and `npm run build` there and test the behavior you changed. Use your own test Discord server for live experiments.
+4. Commit your work and push your branch, for example `git push -u origin improve-channel-picker`.
+5. Open a pull request against `liladuz-maker/ashwire` on `main`. Describe what changed and how you tested it. Include a screenshot for dashboard changes if it helps the reviewer.
 
-## Pull Requests
-
-We're open to PRs for bug fixes, documentation improvements, and small quality-of-life enhancements. For larger features or architectural changes, please open an issue first to discuss the approach.
-
-Before submitting a PR:
-
-1. Make sure the project builds cleanly (`npm run build`)
-2. Test your changes locally with a real Discord bot
-3. Keep changes focused — one PR per feature or fix
-
-## What to Customize in Your Own Deployment
-
-If you're running your own Arachne instance:
-
-- `.env` — Bot token, client ID, secrets, operator IDs
-- The Loom dashboard — Entity names, avatars, permissions
-- `fly.toml` — App name and region for Fly.io deployment
-
-## Questions
-
-If you're stuck on setup or architecture decisions, check the [Architecture Guide](ARCHITECTURE.md) for design rationale, or open an issue.
+Keep bot tokens, personal messages and account secrets out of commits and screenshots. See the [license](LICENSE) and [upstream credits](NOTICE.md).
