@@ -2,6 +2,7 @@ import { discord, guild, type DiscordChannel, addReaction, channelAccess, delete
 import { oauthToken } from './oauth';
 import { allowsChannel, grantedChannels } from './access';
 import { decryptMessage, encryptMessage } from './message-crypto';
+import { adminToolNames, adminTools, callAdminTool, hasAdminPack } from './admin';
 import { decodeImage, discordMediaUrl, encodeImage, viewingImage, fetchImage, MAX_IMAGE_BYTES, publicImageUrl } from './images';
 
 type Env = { DB: D1Database; DISCORD_BOT_TOKEN?: string; DISCORD_CLIENT_ID: string };
@@ -112,6 +113,7 @@ async function approvedRolePing(env: Env, guildId: string, channelId: string, pa
 }
 
 export async function callTool(env: Env, identity: Identity, name: string, args: Record<string, unknown>): Promise<unknown> {
+  if (adminToolNames.has(name)) return callAdminTool(env, identity, name, args);
   if (creationTools.some(tool => tool.name === name)) {
     const token = env.DISCORD_BOT_TOKEN;
     const title = typeof args.name === 'string' ? args.name.trim() : '';
@@ -482,9 +484,11 @@ export async function handleMcp(request: Request, env: Env, identityId: string):
   const id = message.id ?? null;
   if (message.method === 'initialize') return rpc(id, { protocolVersion: '2025-06-18', capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'ashwire', version: '0.1.0' } });
   if (message.method === 'ping') return rpc(id, {});
-  if (message.method === 'tools/list') return rpc(id, { tools });
+  // The admin pack's tools only appear for identities a server manager gave the admin pack.
+  const available = await hasAdminPack(env, identity.id) ? [...tools, ...adminTools] : tools;
+  if (message.method === 'tools/list') return rpc(id, { tools: available });
   if (message.method === 'tools/call') {
-    if (!message.params?.name || !tools.some(tool => tool.name === message.params!.name)) return rpcError(id, -32602, 'Unknown tool');
+    if (!message.params?.name || !available.some(tool => tool.name === message.params!.name)) return rpcError(id, -32602, 'Unknown tool');
     try { return rpc(id, await callTool(env, identity, message.params.name, message.params.arguments || {})); }
     catch (error) {
       if (error instanceof Error && error.message === 'A smaller viewing preview could not be produced.') return rpc(id, result(error.message, true));
