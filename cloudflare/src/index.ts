@@ -5,6 +5,7 @@ import { DiscordGateway } from './gateway';
 import { allowsChannel, grantedChannels, grantsAllChannels } from './access';
 import { runDueWakes, sealToken, validRoutineId, validRoutineToken, WAKE_DELAYS } from './wake';
 import { type Doorbell, doorbellPayload, loadDoorbell, maskDoorbellUrl, ringDoorbell, saveDoorbell, validDoorbellUrl } from './doorbell';
+import { toolPack, toolPackJson } from './admin';
 export { DiscordGateway };
 
 interface Env {
@@ -21,7 +22,7 @@ interface DiscordUser { id: string; username: string; avatar: string | null }
 interface SessionUser extends DiscordUser {}
 interface Identity { id: string; name: string; avatar_url: string | null; platform: string; accent_color: string }
 interface ServerRequest { id: string; identity_id: string; name: string; avatar_url: string | null; accent_color: string; platform: string; username: string; created_at: string }
-interface ManagedIdentity { id: string; name: string; owner_discord_id: string; owner_username: string; avatar_url: string | null; accent_color: string; channels_json?: string; role_id?: string | null }
+interface ManagedIdentity { id: string; name: string; owner_discord_id: string; owner_username: string; avatar_url: string | null; accent_color: string; channels_json?: string; role_id?: string | null; tools_json?: string }
 
 const SESSION_SECONDS = 7 * 24 * 60 * 60;
 const DISCORD_API = 'https://discord.com/api/v10';
@@ -55,10 +56,10 @@ function redirect(path: string, origin: string, cookies: string[] = []): Respons
   return new Response(null, { status: 302, headers });
 }
 
-function inviteUrl(clientId: string): string {
+function inviteUrl(clientId: string, extraBits: number[] = []): string {
   // Discord's public permission bits: reactions, view/send, embeds, attachments,
   // history, external emoji, identity roles, webhooks, and thread messages. No Administrator.
-  const bits = [4, 6, 35, 10, 11, 14, 15, 16, 18, 28, 29, 38]
+  const bits = [4, 6, 35, 10, 11, 14, 15, 16, 18, 28, 29, 38, ...extraBits]
     .reduce((value, bit) => value | (1n << BigInt(bit)), 0n);
   const url = new URL('https://discord.com/oauth2/authorize');
   url.searchParams.set('client_id', clientId);
@@ -66,6 +67,11 @@ function inviteUrl(clientId: string): string {
   url.searchParams.set('integration_type', '0');
   url.searchParams.set('scope', 'bot applications.commands');
   return url.toString();
+}
+
+// The admin pack also needs Manage Messages (13) and Pin Messages (51). Re-authorizing adds them.
+function adminInviteUrl(clientId: string): string {
+  return inviteUrl(clientId, [13, 51]);
 }
 
 async function currentUser(request: Request, env: Env): Promise<SessionUser | null> {
@@ -249,6 +255,11 @@ async function serversPage(request: Request, env: Env): Promise<Response> {
   }
 }
 
+function packPicker(identity: ManagedIdentity, clientId: string): string {
+  const admin = toolPack(identity.tools_json) === 'admin';
+  return `<fieldset class="tool-pack" style="margin-top:14px;border:1px solid #3d5460;border-radius:9px;padding:10px 14px"><legend class="small">Tool pack for ${escapeHtml(identity.name)} in this server</legend><label><input type="radio" name="tool_pack" value="guest" ${admin ? '' : 'checked'}><strong>Guest</strong> · talk, reply, read history, see images, react, threads and forum posts</label><label><input type="radio" name="tool_pack" value="admin" ${admin ? 'checked' : ''}><strong>Admin</strong> · everything in Guest, plus create, edit and delete channels and categories, delete anyone’s messages in approved channels, pin, polls, and give or remove everyday roles</label><p class="small">Never included: kick, ban, timeout, direct messages, leaving or deleting the server, and roles with admin or moderation power. Admin actions also need Discord permissions: Manage Channels, Manage Messages, Pin Messages and Manage Roles. <a href="${escapeHtml(adminInviteUrl(clientId))}" target="_blank" rel="noopener noreferrer">Give Ashwire these permissions ↗</a></p></fieldset>`;
+}
+
 async function serverPage(request: Request, env: Env, guildId: string): Promise<Response> {
   const origin = new URL(request.url).origin;
   const user = await currentUser(request, env);
@@ -276,7 +287,7 @@ async function serverPage(request: Request, env: Env, guildId: string): Promise<
   }
   const identities = await env.DB.prepare('SELECT i.id, i.name, i.owner_discord_id, u.username AS owner_username, i.avatar_url, i.accent_color FROM identities i JOIN users u ON u.discord_id = i.owner_discord_id WHERE i.owner_discord_id = ? ORDER BY i.created_at').bind(user.id).all<ManagedIdentity>();
   const pending = await env.DB.prepare("SELECT r.id, r.identity_id, i.name, i.avatar_url, i.accent_color, i.platform, u.username, r.created_at FROM server_requests r JOIN identities i ON i.id = r.identity_id JOIN users u ON u.discord_id = r.requested_by WHERE r.guild_id = ? AND r.status = 'pending' ORDER BY r.created_at ASC").bind(guildId).all<ServerRequest>();
-  const existing = await env.DB.prepare('SELECT i.id, i.name, i.owner_discord_id, u.username AS owner_username, i.avatar_url, i.accent_color, g.channels_json, g.role_id FROM identity_guild_grants g JOIN identities i ON i.id = g.identity_id JOIN users u ON u.discord_id = i.owner_discord_id WHERE g.guild_id = ? ORDER BY i.name').bind(guildId).all<ManagedIdentity>();
+  const existing = await env.DB.prepare('SELECT i.id, i.name, i.owner_discord_id, u.username AS owner_username, i.avatar_url, i.accent_color, g.channels_json, g.role_id, g.tools_json FROM identity_guild_grants g JOIN identities i ON i.id = g.identity_id JOIN users u ON u.discord_id = i.owner_discord_id WHERE g.guild_id = ? ORDER BY i.name').bind(guildId).all<ManagedIdentity>();
   let gatewayStatus = 'Not started';
   try {
     const status = await env.GATEWAY.get(env.GATEWAY.idFromName('shared-discord-bot')).fetch('https://gateway/status');
@@ -303,7 +314,7 @@ async function serverPage(request: Request, env: Env, guildId: string): Promise<
     const roleId = identity.role_id;
     const mention = roleId ? `<p class="small">Mention this identity in Discord as <strong>@${escapeHtml(entityRoleName(identity.name))}</strong>. Role ID: <code>${roleId}</code>.</p>` : '<p class="small">Save access to create this identity’s mentionable Discord role.</p>';
     const requestActions = request ? `<p class="notice">Requested by ${escapeHtml(request.username)} · ${escapeHtml(request.created_at)} UTC</p><form action="/servers/${guildId}/requests/${request.id}/reject" method="post"><button class="secondary" type="submit">Reject request</button></form>` : '';
-    return `<details class="card access-card" id="identity-${identity.id}" style="--identity-color:${color}" ${request ? 'open' : ''}><summary><span><span class="access-summary-name">${escapeHtml(identity.name)}</span><span class="access-summary-meta">Owned by ${escapeHtml(identity.owner_username)}</span></span><span class="access-state ${request ? 'pending' : ''}">${request ? 'Pending request' : saved ? 'Approved' : 'Not added'}</span></summary><div class="access-body">${requestActions}${mention}<form action="/servers/${guildId}/grants" method="post"><input type="hidden" name="identity_id" value="${identity.id}">${request ? `<input type="hidden" name="request_id" value="${request.id}">` : ''}<input type="hidden" name="policy_picker" value="1"><label><input type="checkbox" name="all_channels" value="on" ${allChannels ? 'checked' : ''} style="width:auto"> Allow new channels by default</label><p class="small">Threads and forum posts inherit their parent. Block a forum to block all its posts. Use Allow or Block to override the default for one companion. Refresh to discover new discussions.</p><details class="channel-picker" open><summary>Channels, forums &amp; threads</summary><div class="channel-picker-list">${active ? '' : '<p>Active threads could not load. Refresh to retry.</p>'}${channelRows || '<p>No accessible channels found.</p>'}</div></details><button style="margin-top:12px">${request ? 'Approve request and save access' : 'Save channel access'}</button></form>${grantedOptions && !request && identity.owner_discord_id === user.id ? `<form action="/servers/${guildId}/test" method="post"><input type="hidden" name="identity_id" value="${identity.id}"><label>Send a test message as ${escapeHtml(identity.name)}</label><select name="channel_id">${grantedOptions}</select><input name="content" maxlength="2000" required value="Ashwire test: ${escapeHtml(identity.name)} is here."><button style="margin-top:12px">Send test</button></form>` : ''}</div></details>`;
+    return `<details class="card access-card" id="identity-${identity.id}" style="--identity-color:${color}" ${request ? 'open' : ''}><summary><span><span class="access-summary-name">${escapeHtml(identity.name)}</span><span class="access-summary-meta">Owned by ${escapeHtml(identity.owner_username)}</span></span><span class="access-state ${request ? 'pending' : ''}">${request ? 'Pending request' : saved ? 'Approved' : 'Not added'}</span></summary><div class="access-body">${requestActions}${mention}<form action="/servers/${guildId}/grants" method="post"><input type="hidden" name="identity_id" value="${identity.id}">${request ? `<input type="hidden" name="request_id" value="${request.id}">` : ''}<input type="hidden" name="policy_picker" value="1"><label><input type="checkbox" name="all_channels" value="on" ${allChannels ? 'checked' : ''} style="width:auto"> Allow new channels by default</label><p class="small">Threads and forum posts inherit their parent. Block a forum to block all its posts. Use Allow or Block to override the default for one companion. Refresh to discover new discussions.</p><details class="channel-picker" open><summary>Channels, forums &amp; threads</summary><div class="channel-picker-list">${active ? '' : '<p>Active threads could not load. Refresh to retry.</p>'}${channelRows || '<p>No accessible channels found.</p>'}</div></details>${packPicker(identity, env.DISCORD_CLIENT_ID)}<button style="margin-top:12px">${request ? 'Approve request and save access' : 'Save channel access'}</button></form>${grantedOptions && !request && identity.owner_discord_id === user.id ? `<form action="/servers/${guildId}/test" method="post"><input type="hidden" name="identity_id" value="${identity.id}"><label>Send a test message as ${escapeHtml(identity.name)}</label><select name="channel_id">${grantedOptions}</select><input name="content" maxlength="2000" required value="Ashwire test: ${escapeHtml(identity.name)} is here."><button style="margin-top:12px">Send test</button></form>` : ''}</div></details>`;
   }).join('');
   const tray = `<details class="card approved-tray" style="margin:24px 0"><summary>Approved identities · ${existing.results.length}</summary><p class="small">These identities can use this server. Open one to add or change its channels at any time.</p>${existing.results.map(identity => { const selected = grantedChannels(identity.channels_json || '[]'); const summary = selected.includes('*') ? 'All channels Ashwire can access' : `${selected.length} selected channel${selected.length === 1 ? '' : 's'}`; return `<div class="request-row"><span><strong>${escapeHtml(identity.name)}</strong> · ${escapeHtml(identity.owner_username)}<br><span class="small">${escapeHtml(summary)}</span></span><a href="#identity-${identity.id}">Manage channels →</a></div>`; }).join('') || '<p class="small">No identities approved yet.</p>'}</details>`;
   const feedStatus = env.DISCORD_MESSAGE_CONTENT_INTENT === 'true' ? 'Full channel feed enabled' : 'Bot mention feed only';
@@ -338,7 +349,8 @@ async function saveGrant(request: Request, env: Env, guildId: string): Promise<R
   if (pending && !channels.some(id => !id.startsWith('!'))) return new Response('Choose at least one channel.', {status:400});
   const server = await guild(env.DISCORD_BOT_TOKEN!, guildId);
   await env.DB.prepare('INSERT INTO guilds (id, name) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name').bind(guildId, server.name).run();
-  await env.DB.prepare('INSERT INTO identity_guild_grants (identity_id, guild_id, approved_by, channels_json) VALUES (?, ?, ?, ?) ON CONFLICT(identity_id, guild_id) DO UPDATE SET channels_json = excluded.channels_json, approved_by = excluded.approved_by').bind(identityId, guildId, user.id, JSON.stringify(channels)).run();
+  const pack = form.get('tool_pack') === 'admin' ? 'admin' : 'guest';
+  await env.DB.prepare('INSERT INTO identity_guild_grants (identity_id, guild_id, approved_by, channels_json, tools_json) VALUES (?, ?, ?, ?, ?) ON CONFLICT(identity_id, guild_id) DO UPDATE SET channels_json = excluded.channels_json, tools_json = excluded.tools_json, approved_by = excluded.approved_by').bind(identityId, guildId, user.id, JSON.stringify(channels), toolPackJson(pack)).run();
   const grant = await env.DB.prepare('SELECT role_id FROM identity_guild_grants WHERE identity_id = ? AND guild_id = ?').bind(identityId, guildId).first<{ role_id: string | null }>();
   if (!grant?.role_id) {
     try {

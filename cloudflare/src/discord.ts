@@ -141,7 +141,7 @@ export async function renameEntityRole(botToken: string, guildId: string, roleId
   await discord(botToken, `/guilds/${guildId}/roles/${roleId}`, { method: 'PATCH', body: JSON.stringify({ name }) });
 }
 
-export async function sendAsIdentity(botToken: string, applicationId: string, channelId: string, content: string, name: string, avatarUrl: string | null, image?: { bytes: Uint8Array; mime: string; filename: string }, pingUserId?: string, embeds?: Array<{ description: string; color: number; author?: { name: string; icon_url?: string } }>, pingRoleId?: string, forumTitle?: string, tags?: string[]): Promise<DiscordMessage> {
+export async function sendAsIdentity(botToken: string, applicationId: string, channelId: string, content: string, name: string, avatarUrl: string | null, image?: { bytes: Uint8Array; mime: string; filename: string }, pingUserId?: string, embeds?: Array<{ description: string; color: number; author?: { name: string; icon_url?: string } }>, pingRoleId?: string, forumTitle?: string, tags?: string[], extra?: { poll?: unknown }): Promise<DiscordMessage> {
   const channel = await discord<DiscordChannel>(botToken, `/channels/${channelId}`);
   const hookChannel = [10, 11, 12].includes(channel.type) ? channel.parent_id : channel.id;
   if (!hookChannel || !channel.guild_id || !(forumTitle ? channel.type === 15 : [0, 5, 10, 11, 12].includes(channel.type))) throw new Error('Only server text and announcement channels are supported');
@@ -150,7 +150,7 @@ export async function sendAsIdentity(botToken: string, applicationId: string, ch
   if (!hook) hook = await discord<DiscordWebhook>(botToken, `/channels/${hookChannel}/webhooks`, { method: 'POST', body: JSON.stringify({ name: 'Ashwire' }) });
   if (!hook.token) throw new Error('Discord did not return an Ashwire webhook token');
   if (image && image.bytes.length > MAX_IMAGE_BYTES) throw new Error('Image exceeds Ashwire’s 10 MiB limit');
-  const payload = { ...(forumTitle ? { thread_name: forumTitle, applied_tags: tags || [] } : {}), content, username: name, ...(avatarUrl ? { avatar_url: avatarUrl } : {}), allowed_mentions: { parse: [], ...(pingUserId ? { users: [pingUserId] } : {}), ...(pingRoleId ? { roles: [pingRoleId] } : {}) }, ...(embeds?.length ? { embeds } : {}), ...(image ? { attachments: [{ id: 0, filename: image.filename }] } : {}) };
+  const payload = { ...(forumTitle ? { thread_name: forumTitle, applied_tags: tags || [] } : {}), content, username: name, ...(avatarUrl ? { avatar_url: avatarUrl } : {}), allowed_mentions: { parse: [], ...(pingUserId ? { users: [pingUserId] } : {}), ...(pingRoleId ? { roles: [pingRoleId] } : {}) }, ...(embeds?.length ? { embeds } : {}), ...(image ? { attachments: [{ id: 0, filename: image.filename }] } : {}), ...(extra?.poll ? { poll: extra.poll } : {}) };
   const form = image ? new FormData() : null;
   if (form && image) {
     form.set('payload_json', JSON.stringify(payload));
