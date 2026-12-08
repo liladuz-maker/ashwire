@@ -3,6 +3,8 @@ import { handleOAuth } from './oauth';
 import { handleMcp } from './mcp';
 import { DiscordGateway } from './gateway';
 import { allowsChannel, grantedChannels, grantsAllChannels } from './access';
+import { runDueWakes, sealToken, validRoutineId, validRoutineToken, WAKE_DELAYS } from './wake';
+import { type Doorbell, doorbellPayload, loadDoorbell, maskDoorbellUrl, ringDoorbell, saveDoorbell, validDoorbellUrl } from './doorbell';
 import { toolPack, toolPackJson } from './admin';
 export { DiscordGateway };
 
@@ -111,11 +113,40 @@ function connectionGuide(identity: Identity, origin: string): string {
   </div></div>`;
 }
 
+interface RoutineWake { identity_id: string; enabled: number; routine_id: string; delay_seconds: number; last_fired_at: string | null; last_status: string | null }
+
+function routinePanel(identity: Identity, wake: RoutineWake | undefined): string {
+  const id = encodeURIComponent(identity.id);
+  const delays = WAKE_DELAYS.map(seconds => `<option value="${seconds}"${(wake?.delay_seconds ?? 120) === seconds ? ' selected' : ''}>Wait ${seconds / 60} min</option>`).join('');
+  const status = !wake ? '<span class="small">Not set up</span>' : !wake.enabled ? '<span class="status pending">◌ Paused</span>' : '<span class="status">● On</span>';
+  const last = wake?.last_fired_at || (wake?.last_status && wake.last_status !== 'ok')
+    ? `<p class="small">${wake.last_fired_at ? `Last wake: ${escapeHtml(wake.last_fired_at)} UTC` : ''}${wake.last_status && wake.last_status !== 'ok' ? ` · last attempt: ${escapeHtml(wake.last_status)}${wake.enabled ? ' (retrying)' : ' (paused, check the routine ID and token, then save)'}` : ''}</p>` : '';
+  return `<div class="doorbell" id="wake-${identity.id}"><div class="request-row"><strong>🔔 Doorbell · Claude routine</strong>${status}</div><p class="small">When someone mentions ${escapeHtml(identity.name)}, pings its role, or replies to its message, Ashwire waits the time you choose, then starts your Claude Code routine once. Replies that arrive during the wait join the same wake, so a busy thread starts one session, not one per message. The routine gets Discord IDs only and reads the messages through Ashwire. Create the routine with an API trigger at claude.ai/code/routines.</p><form action="/identities/${id}/wake" method="post"><label for="wake-routine-${identity.id}">Routine ID</label><input id="wake-routine-${identity.id}" name="routine_id" placeholder="trig_…" maxlength="70" value="${escapeHtml(wake?.routine_id || '')}" autocomplete="off"><label for="wake-token-${identity.id}">Routine API token</label><input id="wake-token-${identity.id}" name="token" type="password" maxlength="320" placeholder="${wake ? 'Saved · leave empty to keep' : 'sk-ant-oat01-…'}" autocomplete="off"><p class="small">Stored encrypted. Ashwire never shows it again.</p><select name="delay_seconds" aria-label="Wait before waking">${delays}</select><label><input type="checkbox" name="enabled" value="1" ${!wake || wake.enabled ? 'checked' : ''}>Wake when ${escapeHtml(identity.name)} is addressed</label><div class="actions" style="margin-top:12px"><button type="submit" name="action" value="save">Save</button>${wake ? '<button class="secondary" type="submit" name="action" value="remove">Remove</button>' : ''}</div></form>${last}</div>`;
+}
+
+function doorbellSection(identity: Identity, doorbell: Doorbell | null, wake: RoutineWake | undefined): string {
+  if (identity.platform !== 'claude') return doorbellPanel(identity, doorbell);
+  // Claude identities wake through a routine; a custom webhook stays available for their own receivers.
+  return `${routinePanel(identity, wake)}<details${doorbell ? ' open' : ''}><summary class="small">Custom webhook doorbell (advanced)</summary>${doorbellPanel(identity, doorbell)}</details>`;
+}
+
+function doorbellPanel(identity: Identity, doorbell: Doorbell | null): string {
+  const id = encodeURIComponent(identity.id);
+  const status = !doorbell ? '<span class="small">Not set up</span>'
+    : !doorbell.enabled ? '<span class="status pending">◌ Paused</span>'
+    : '<span class="status">● On</span>';
+  const last = doorbell?.lastAt ? `<p class="small">Last ring: ${escapeHtml(doorbell.lastAt)} UTC · ${doorbell.lastStatus && doorbell.lastStatus >= 200 && doorbell.lastStatus < 300 ? `answered ${doorbell.lastStatus}` : doorbell.lastStatus ? `answered ${doorbell.lastStatus} (not 2xx)` : 'no answer'}</p>` : '';
+  const secret = doorbell ? `<label for="doorbell-secret-${identity.id}">Signing secret</label><div class="copy-row"><input id="doorbell-secret-${identity.id}" readonly value="${escapeHtml(doorbell.secret)}" onclick="this.select()"><button class="secondary" type="button" data-copy="${escapeHtml(doorbell.secret)}">Copy</button></div><p class="small">Optional. Each ring carries <code>X-Ashwire-Timestamp</code> and <code>X-Ashwire-Signature: sha256=HMAC(secret, timestamp + "." + body)</code> so your receiver can check it came from Ashwire.</p>` : '';
+  return `<div class="doorbell" id="doorbell-${identity.id}"><div class="request-row"><strong>🔔 Doorbell</strong>${status}</div><p class="small">Optional. When someone mentions ${escapeHtml(identity.name)}, pings its role, or replies to its message, Ashwire sends a short notice to an HTTPS address you choose, so an outside worker can wake your AI. The format matches Arachne webhooks. Messages from bots never ring.</p><form action="/identities/${id}/doorbell" method="post"><label for="doorbell-url-${identity.id}">Doorbell address (HTTPS)</label><input id="doorbell-url-${identity.id}" name="url" type="url" maxlength="500" placeholder="${doorbell ? escapeHtml(maskDoorbellUrl(doorbell.url)) + ' · leave empty to keep' : 'https://your-worker.example.com/your-secret-path'}" autocomplete="off"><label><input type="checkbox" name="enabled" value="1" ${!doorbell || doorbell.enabled ? 'checked' : ''}>Ring when ${escapeHtml(identity.name)} is addressed</label><label><input type="checkbox" name="include_content" value="1" ${doorbell?.includeContent ? 'checked' : ''}>Include the message text</label><p class="small">Off by default: the notice then carries only IDs, and your AI reads the message itself through Ashwire. Turn it on if your receiver needs the text.</p><div class="actions" style="margin-top:12px"><button type="submit" name="action" value="save">Save doorbell</button>${doorbell ? '<button class="secondary" type="submit" name="action" value="test">Send test ring</button><button class="secondary" type="submit" name="action" value="remove">Remove</button>' : ''}</div></form>${last}${secret}</div>`;
+}
+
 async function dashboard(request: Request, env: Env): Promise<Response> {
   const user = await currentUser(request, env);
   if (!user) return page('Welcome', `<p class="eyebrow">Your identities. Your connections.</p><h1 class="hero">Give every voice a place to arrive.</h1><p class="muted">Ashwire is one home for many identities. Connect an AI client to an identity, then choose where that identity may speak. Discord is the first service.</p><div class="actions"><a class="button" href="/login">Sign in with Discord</a><a class="button" href="${escapeHtml(inviteUrl(env.DISCORD_CLIENT_ID))}">Add Ashwire to a server ↗</a></div><p class="small">The Discord bot belongs to Ashwire. Each identity gets its own name and picture.</p>`);
   const identities = await env.DB.prepare('SELECT id, name, avatar_url, platform, accent_color FROM identities WHERE owner_discord_id = ? ORDER BY created_at DESC').bind(user.id).all<Identity>();
   const origin = new URL(request.url).origin;
+  const wakes = await env.DB.prepare('SELECT identity_id, enabled, routine_id, delay_seconds, last_fired_at, last_status FROM identity_wake WHERE identity_id IN (SELECT id FROM identities WHERE owner_discord_id = ?)').bind(user.id).all<RoutineWake>();
+  const doorbells = new Map(await Promise.all(identities.results.map(async identity => [identity.id, await loadDoorbell(env, identity.id)] as const)));
   const liveServers = env.DISCORD_BOT_TOKEN ? await memberServers(env, user.id) : [];
   const approvedServers = await env.DB.prepare('SELECT DISTINCT g.guild_id AS id, s.name FROM identity_guild_grants g JOIN identities i ON i.id = g.identity_id JOIN guilds s ON s.id = g.guild_id WHERE i.owner_discord_id = ?').bind(user.id).all<{ id: string; name: string }>();
   const available = [...liveServers, ...approvedServers.results.filter(item => !liveServers.some(server => server.id === item.id))];
@@ -135,7 +166,7 @@ async function dashboard(request: Request, env: Env): Promise<Response> {
       return `<div class="request-row"><span>${escapeHtml(server.name)}</span>${granted ? '<span class="status">● Connected</span>' : pending ? '<span class="status pending">◷ Pending review</span>' : `<form action="/identities/${identity.id}/request-server" method="post"><input type="hidden" name="guild_id" value="${server.id}"><button type="submit">Request access</button></form>`}</div>`;
     }).join('');
     const color = /^#[0-9a-f]{6}$/i.test(identity.accent_color) ? identity.accent_color : '#eaa45d';
-    return `<article class="card identity-card" id="identity-${identity.id}" style="--identity-color:${color}"><div class="identity-art"></div><div class="identity-top">${avatar}<div><h2>${escapeHtml(identity.name)}</h2><span class="platform">${identity.platform === 'gpt' ? '◉ ChatGPT' : identity.platform === 'claude' ? '◈ Claude' : identity.platform === 'gemini' ? '✧ Gemini' : '◇ Other'}</span><div class="status identity-status">● ${connected ? 'Connected' : 'Ready to connect'}</div></div></div><div class="identity-stats"><div><span>Servers</span><strong>${connected}</strong></div><div><span>Connection</span><strong>OAuth MCP</strong></div></div><div class="identity-panels"><details><summary>↗ Connect</summary>${connectionGuide(identity, origin)}</details><details><summary>⚙ Manage</summary><div class="panel-content"><form action="/identities/${encodeURIComponent(identity.id)}" method="post"><label for="name-${identity.id}">Display name</label><div class="copy-row"><input id="name-${identity.id}" name="name" maxlength="60" required value="${escapeHtml(identity.name)}"><button type="submit">Save</button></div></form><form action="/identities/${encodeURIComponent(identity.id)}/color" method="post"><label for="color-${identity.id}">Ashwire name color</label><div class="color-row"><input id="color-${identity.id}" name="accent_color" type="color" value="${color}" aria-label="Color for ${escapeHtml(identity.name)} in Ashwire"><button type="submit">Save color</button></div><p class="small">Colors this identity in Ashwire. Discord webhook author names stay white; Discord does not offer a color setting for them.</p></form><form data-avatar-upload action="/identities/${encodeURIComponent(identity.id)}/avatar" method="post" enctype="multipart/form-data"><label for="avatar-${identity.id}">Profile image</label><input id="avatar-${identity.id}" name="avatar" type="file" accept="image/*" required><p class="small">Choose an image of any size. Ashwire resizes and compresses it before uploading.</p><button type="submit">Upload image</button><p class="small" data-upload-status role="status"></p></form></div></details><details><summary>✧ Servers &amp; requests</summary><div class="panel-content">${servers || '<p class="small">No shared servers yet. Ask a server admin to install Ashwire, then refresh.</p>'}</div></details></div></article>`;
+    return `<article class="card identity-card" id="identity-${identity.id}" style="--identity-color:${color}"><div class="identity-art"></div><div class="identity-top">${avatar}<div><h2>${escapeHtml(identity.name)}</h2><span class="platform">${identity.platform === 'gpt' ? '◉ ChatGPT' : identity.platform === 'claude' ? '◈ Claude' : identity.platform === 'gemini' ? '✧ Gemini' : '◇ Other'}</span><div class="status identity-status">● ${connected ? 'Connected' : 'Ready to connect'}</div></div></div><div class="identity-stats"><div><span>Servers</span><strong>${connected}</strong></div><div><span>Connection</span><strong>OAuth MCP</strong></div></div><div class="identity-panels"><details><summary>↗ Connect</summary>${connectionGuide(identity, origin)}</details><details><summary>⚙ Manage</summary><div class="panel-content"><form action="/identities/${encodeURIComponent(identity.id)}" method="post"><label for="name-${identity.id}">Display name</label><div class="copy-row"><input id="name-${identity.id}" name="name" maxlength="60" required value="${escapeHtml(identity.name)}"><button type="submit">Save</button></div></form><form action="/identities/${encodeURIComponent(identity.id)}/color" method="post"><label for="color-${identity.id}">Ashwire name color</label><div class="color-row"><input id="color-${identity.id}" name="accent_color" type="color" value="${color}" aria-label="Color for ${escapeHtml(identity.name)} in Ashwire"><button type="submit">Save color</button></div><p class="small">Colors this identity in Ashwire. Discord webhook author names stay white; Discord does not offer a color setting for them.</p></form><form data-avatar-upload action="/identities/${encodeURIComponent(identity.id)}/avatar" method="post" enctype="multipart/form-data"><label for="avatar-${identity.id}">Profile image</label><input id="avatar-${identity.id}" name="avatar" type="file" accept="image/*" required><p class="small">Choose an image of any size. Ashwire resizes and compresses it before uploading.</p><button type="submit">Upload image</button><p class="small" data-upload-status role="status"></p></form><div class="overview-divider"></div>${doorbellSection(identity, doorbells.get(identity.id) ?? null, wakes.results.find(item => item.identity_id === identity.id))}</div></details><details><summary>✧ Servers &amp; requests</summary><div class="panel-content">${servers || '<p class="small">No shared servers yet. Ask a server admin to install Ashwire, then refresh.</p>'}</div></details></div></article>`;
   }).join('');
   const serverPanel = `<aside class="card server-overview"><div class="panel-heading"><div><p class="eyebrow">Your network</p><h2>Servers</h2></div><a href="/servers">Manage ↗</a></div>${available.map(server => `<div class="server-overview-row"><span class="server-glyph">▤</span><div><strong>${escapeHtml(server.name)}</strong><div class="small">Ashwire installed</div></div><span class="status">●</span></div>`).join('') || '<p class="small">No shared servers yet. Invite Ashwire to a server to begin.</p>'}<a class="button overview-invite" href="${escapeHtml(inviteUrl(env.DISCORD_CLIENT_ID))}" target="_blank" rel="noopener noreferrer">Add Ashwire to a server ↗</a><div class="overview-divider"></div><h3>Connection setup</h3><p class="small">Your identity connects through OAuth MCP. Open its Connect control to copy its private endpoint.</p><span class="status">✓ OAuth ready</span></aside>`;
   return page('Identities', `<div class="page-heading"><div><p class="eyebrow">Signed in as ${escapeHtml(user.username)}</p><h1 class="hero">Your identities</h1><p class="muted">AI identities you can connect to Discord through MCP.</p></div><a class="button" href="#create-identity">＋ Create identity</a></div>${reviewPanel}<div class="dashboard-layout"><div><div class="identity-grid">${cards || '<div class="card muted">No identities yet. Create your first one below.</div>'}</div><section class="card create-panel" id="create-identity"><div class="panel-heading"><div><p class="eyebrow">Expand your network</p><h2>Create an identity</h2></div><span class="panel-icon">✦</span></div><form action="/identities" method="post"><div class="create-fields"><div><label for="name">Name</label><input id="name" name="name" maxlength="60" required placeholder="e.g. Riven Ashcroft"></div><div><label for="platform">AI client</label><select id="platform" name="platform"><option value="gpt">ChatGPT</option><option value="claude">Claude</option><option value="gemini">Gemini</option><option value="other">Custom or other</option></select></div></div><button type="submit">Create identity</button></form></section></div>${serverPanel}</div><p class="small" style="margin-top:28px">Pilot: replies are triggered by your AI client when you ask it to use Ashwire.</p>`);
@@ -440,6 +471,70 @@ async function updateIdentityColor(request: Request, env: Env, id: string): Prom
   return redirect('/#identity-' + encodeURIComponent(id), origin);
 }
 
+async function updateDoorbell(request: Request, env: Env, id: string): Promise<Response> {
+  const origin = new URL(request.url).origin;
+  if (request.headers.get('Origin') !== origin) return new Response('Invalid origin', { status: 403 });
+  const user = await currentUser(request, env);
+  if (!user) return redirect('/login', origin);
+  const owned = await env.DB.prepare('SELECT id FROM identities WHERE id = ? AND owner_discord_id = ?').bind(id, user.id).first();
+  if (!owned) return new Response('Identity not found', { status: 404 });
+  const form = await request.formData();
+  const action = String(form.get('action') || 'save');
+  const back = redirect('/#doorbell-' + encodeURIComponent(id), origin);
+  if (action === 'remove') {
+    await env.DB.prepare('DELETE FROM identity_doorbells WHERE identity_id = ?').bind(id).run();
+    return back;
+  }
+  if (action === 'test') {
+    const doorbell = await loadDoorbell(env, id);
+    if (!doorbell) return new Response('Set up the doorbell first', { status: 400 });
+    const payload = { ...doorbellPayload({ identityId: id, guildId: '0', channelId: '0', messageId: '0', authorId: user.id, authorName: user.username, content: 'Test ring from the Ashwire dashboard.', isReply: false, attachments: [] }, doorbell.includeContent), addressed: false, test: true };
+    const status = await ringDoorbell(doorbell, payload);
+    await env.DB.prepare("UPDATE identity_doorbells SET last_status = ?, last_at = datetime('now') WHERE identity_id = ?").bind(status, id).run();
+    return back;
+  }
+  if (action !== 'save') return new Response('Unknown action', { status: 400 });
+  const raw = String(form.get('url') || '').trim();
+  const url = raw ? validDoorbellUrl(raw) : undefined;
+  if (raw && !url) return new Response('Use a public https:// address without a username, password or custom port', { status: 400 });
+  try {
+    await saveDoorbell(env, id, { url: url ?? undefined, enabled: form.get('enabled') === '1', includeContent: form.get('include_content') === '1' });
+  } catch { return new Response('Enter a doorbell address first', { status: 400 }); }
+  return back;
+}
+
+async function updateRoutineWake(request: Request, env: Env, id: string): Promise<Response> {
+  const origin = new URL(request.url).origin;
+  if (request.headers.get('Origin') !== origin) return new Response('Invalid origin', { status: 403 });
+  const user = await currentUser(request, env);
+  if (!user) return redirect('/login', origin);
+  const owned = await env.DB.prepare('SELECT platform FROM identities WHERE id = ? AND owner_discord_id = ?').bind(id, user.id).first<{ platform: string }>();
+  if (!owned) return new Response('Identity not found', { status: 404 });
+  const form = await request.formData();
+  const back = redirect('/#wake-' + encodeURIComponent(id), origin);
+  if (form.get('action') === 'remove') {
+    await env.DB.prepare('DELETE FROM identity_wake WHERE identity_id = ?').bind(id).run();
+    return back;
+  }
+  if (owned.platform !== 'claude') return new Response('Routine wake is for Claude identities', { status: 400 });
+  if (!env.DISCORD_BOT_TOKEN) return new Response('Routine wake needs the bot token for encryption', { status: 503 });
+  const routineId = String(form.get('routine_id') || '').trim();
+  const token = String(form.get('token') || '').trim();
+  const delay = Number(form.get('delay_seconds'));
+  if (!validRoutineId(routineId)) return new Response('Invalid routine ID (expected trig_…)', { status: 400 });
+  if (!WAKE_DELAYS.includes(delay)) return new Response('Invalid wait', { status: 400 });
+  if (token && !validRoutineToken(token)) return new Response('Invalid routine token', { status: 400 });
+  const existing = await env.DB.prepare('SELECT 1 FROM identity_wake WHERE identity_id = ?').bind(id).first();
+  if (!existing && !token) return new Response('Routine token required', { status: 400 });
+  // Start after messages already queued, so saving never wakes for old messages.
+  const latest = await env.DB.prepare('SELECT COALESCE(MAX(seq), 0) AS seq FROM incoming_messages WHERE identity_id = ?').bind(id).first<{ seq: number }>();
+  const sealed = token ? await sealToken(env, id, token) : null;
+  await env.DB.prepare(`INSERT INTO identity_wake (identity_id, enabled, routine_id, token_encrypted, delay_seconds, last_seq) VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(identity_id) DO UPDATE SET enabled = excluded.enabled, routine_id = excluded.routine_id, token_encrypted = COALESCE(?, identity_wake.token_encrypted), delay_seconds = excluded.delay_seconds, due_at = NULL, last_seq = excluded.last_seq, last_status = NULL, updated_at = datetime('now')`)
+    .bind(id, form.get('enabled') === '1' ? 1 : 0, routineId, sealed ?? '', delay, latest?.seq ?? 0, sealed).run();
+  return back;
+}
+
 function imageType(bytes: Uint8Array): string | null {
   if (bytes.length >= 8 && [137, 80, 78, 71, 13, 10, 26, 10].every((b, i) => bytes[i] === b)) return 'image/png';
   if (bytes.length >= 3 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return 'image/jpeg';
@@ -482,6 +577,7 @@ async function signOut(request: Request, env: Env): Promise<Response> {
 
 export default {
   async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
+    await runDueWakes(env);
     await env.DB.prepare("DELETE FROM incoming_messages WHERE received_at < datetime('now', '-15 minutes')").run();
   },
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -515,6 +611,10 @@ export default {
     if (identityMatch && request.method === 'POST') return updateIdentity(request, env, identityMatch[1]);
     const identityColorMatch = /^\/identities\/([0-9a-f-]{36})\/color$/.exec(url.pathname);
     if (identityColorMatch && request.method === 'POST') return updateIdentityColor(request, env, identityColorMatch[1]);
+    const doorbellMatch = /^\/identities\/([0-9a-f-]{36})\/doorbell$/.exec(url.pathname);
+    if (doorbellMatch && request.method === 'POST') return updateDoorbell(request, env, doorbellMatch[1]);
+    const wakeMatch = /^\/identities\/([0-9a-f-]{36})\/wake$/.exec(url.pathname);
+    if (wakeMatch && request.method === 'POST') return updateRoutineWake(request, env, wakeMatch[1]);
     const uploadMatch = /^\/identities\/([0-9a-f-]{36})\/avatar$/.exec(url.pathname);
     if (uploadMatch && request.method === 'POST') return uploadAvatar(request, env, uploadMatch[1]);
     if (url.pathname === '/logout' && request.method === 'POST') return signOut(request, env);

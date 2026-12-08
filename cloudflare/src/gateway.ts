@@ -2,11 +2,13 @@ import { getChannel } from './discord';
 import { DurableObject } from 'cloudflare:workers';
 import { allowsChannel } from './access';
 import { encryptMessage } from './message-crypto';
+import { ringIfEnabled } from './doorbell';
+import { scheduleWakes } from './wake';
 
 type Env = { DB: D1Database; DISCORD_BOT_TOKEN?: string; DISCORD_CLIENT_ID: string; DISCORD_MESSAGE_CONTENT_INTENT?: string };
 type Session = { session_id: string; resume_url: string; seq: number | null };
 type Packet = { op: number; t?: string; s?: number | null; d?: unknown };
-type Message = { id: string; guild_id?: string; channel_id: string; content: string; webhook_id?: string; author: { id: string; username: string; bot?: boolean }; mentions?: Array<{ id: string }>; mention_roles?: string[]; attachments?: Array<{ id: string; filename: string; size: number; content_type?: string; description?: string }> };
+type Message = { id: string; guild_id?: string; channel_id: string; content: string; webhook_id?: string; author: { id: string; username: string; bot?: boolean }; mentions?: Array<{ id: string }>; mention_roles?: string[]; message_reference?: { message_id?: string }; attachments?: Array<{ id: string; filename: string; size: number; content_type?: string; description?: string }> };
 type Grant = { identity_id: string; name: string; channels_json: string; role_id: string | null };
 
 export class DiscordGateway extends DurableObject<Env> {
@@ -136,6 +138,17 @@ export class DiscordGateway extends DurableObject<Env> {
     const candidates = rows.results.filter(row => allowsChannel(row.channels_json, message.channel_id, parent));
     if (!candidates.length) return;
     const addressed = candidates.filter(row => row.role_id && roleMentions.has(row.role_id));
+    // A Discord reply to an identity's own post addresses that identity, as it does in Arachne.
+    let repliedTo: string | null = null;
+    const referenced = message.message_reference?.message_id;
+    if (referenced) {
+      const owner = await this.env.DB.prepare('SELECT identity_id FROM outgoing_messages WHERE message_id = ?').bind(referenced).first<{ identity_id: string }>();
+      const target = owner && candidates.find(row => row.identity_id === owner.identity_id);
+      if (target) {
+        repliedTo = target.identity_id;
+        if (!addressed.some(row => row.identity_id === target.identity_id)) addressed.push(target);
+      }
+    }
     const clean = message.content.replace(new RegExp(`<@!?${this.env.DISCORD_CLIENT_ID}>`, 'g'), '').replace(/<@&\d+>/g, '').trim();
     if (botMentioned && !addressed.length) {
       const fallback = candidates.length === 1 ? candidates[0] : candidates.find(row => clean.toLowerCase().startsWith(row.name.toLowerCase()));
@@ -152,6 +165,26 @@ export class DiscordGateway extends DurableObject<Env> {
       const encryptedAttachments = await encryptMessage(this.env.DISCORD_BOT_TOKEN!, entity.identity_id, JSON.stringify(attachments));
       await this.env.DB.prepare('INSERT OR IGNORE INTO incoming_messages (discord_message_id, identity_id, guild_id, channel_id, author_id, author_name, content, addressed, attachments_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(message.id, entity.identity_id, message.guild_id, message.channel_id, message.author.id, message.author.username, encrypted, addressedIds.has(entity.identity_id) ? 1 : 0, encryptedAttachments).run();
       await this.env.DB.prepare('DELETE FROM incoming_messages WHERE identity_id = ? AND seq NOT IN (SELECT seq FROM incoming_messages WHERE identity_id = ? ORDER BY seq DESC LIMIT 500)').bind(entity.identity_id, entity.identity_id).run();
+    }
+    if (!addressed.length) return;
+    // Doorbell, Claude side: schedule a routine wake; the minute cron fires it after the identity's delay.
+    try { await scheduleWakes(this.env, addressed.map(row => row.identity_id)); } catch { /* Never block the feed. */ }
+    const guildRow = await this.env.DB.prepare('SELECT name FROM guilds WHERE id = ?').bind(message.guild_id).first<{ name: string }>();
+    for (const entity of addressed) {
+      // Doorbells ring only for addressed identities; failures never block the message feed.
+      this.ctx.waitUntil(ringIfEnabled(this.env, {
+        identityId: entity.identity_id,
+        guildId: message.guild_id,
+        guildName: guildRow?.name,
+        channelId: message.channel_id,
+        channelName: channel.name,
+        messageId: message.id,
+        authorId: message.author.id,
+        authorName: message.author.username,
+        content: clean,
+        isReply: repliedTo === entity.identity_id,
+        attachments: attachments.map(({ filename, size, content_type }) => ({ filename, size, content_type })),
+      }).catch(() => null));
     }
   }
 
